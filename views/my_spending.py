@@ -43,26 +43,26 @@ fig_month = px.bar(by_month, x="month", y="amount", color="category",
 st.plotly_chart(fig_month)
 
 # ---------- Teil F: Alle Transaktionen ----------
-with st.expander("All transactions"):
-    table = view.drop(columns=["month"]).sort_values("date", ascending=False)
-    table.insert(0, "select", False)  # checkbox column: ticked rows can be deleted or edited
+st.subheader("All transactions")
+table = view.drop(columns=["month"]).sort_values("date", ascending=False)
+table.insert(0, "select", False)  # checkbox column: ticked rows can be deleted or edited
 
-    # The key changes after every delete/edit, so old ticks don't jump to other rows
-    st.session_state.setdefault("editor_version", 0)
-    edited = st.data_editor(
-        table, hide_index=True,
-        column_order=["select", "date", "merchant", "amount", "category", "source"],
-        disabled=["date", "merchant", "amount", "category", "source"],
-        key=f"tx_editor_{st.session_state['editor_version']}",
-    )
-    selected = edited[edited["select"]]
-    to_delete = selected["id"].tolist()
-    if st.button(f"Delete {len(to_delete)} selected", disabled=not to_delete):
-        db.delete_transactions(to_delete, user_id)
-        st.session_state["editor_version"] += 1
-        st.rerun()
-    st.caption("Tick rows to delete them here or to change merchant/category in the sidebar. "
-               "To delete all your transactions or your account, go to 'Account'.")
+# The key changes after every delete/edit, so old ticks don't jump to other rows
+st.session_state.setdefault("editor_version", 0)
+edited = st.data_editor(
+    table, hide_index=True,
+    column_order=["select", "date", "merchant", "amount", "category", "source"],
+    disabled=["date", "merchant", "amount", "category", "source"],
+    key=f"tx_editor_{st.session_state['editor_version']}",
+)
+selected = edited[edited["select"]]
+to_delete = selected["id"].tolist()
+if st.button(f"Delete {len(to_delete)} selected", disabled=not to_delete):
+    db.delete_transactions(to_delete, user_id)
+    st.session_state["editor_version"] += 1
+    st.rerun()
+st.caption("Tick rows to delete them here or to change merchant/category in the sidebar. "
+           "To delete all your transactions or your account, go to 'Account'.")
 
 # Sidebar: change merchant/category of the ticked rows (views/edit_sidebar.py)
 if show_edit_sidebar(selected, df, user_id):
