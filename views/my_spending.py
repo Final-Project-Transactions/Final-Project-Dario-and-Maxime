@@ -3,6 +3,7 @@ import plotly.express as px
 import streamlit as st
 
 import db
+from views.edit_sidebar import show_edit_sidebar
 
 user_id = st.session_state["user_id"]
 st.title("My spending")
@@ -44,22 +45,29 @@ st.plotly_chart(fig_month)
 # ---------- Teil F: Alle Transaktionen ----------
 with st.expander("All transactions"):
     table = view.drop(columns=["month"]).sort_values("date", ascending=False)
-    table.insert(0, "delete", False)  # checkbox column, ticked = delete this row
+    table.insert(0, "select", False)  # checkbox column: ticked rows can be deleted or edited
 
-    # The key changes after every delete, so old ticks don't jump to other rows
+    # The key changes after every delete/edit, so old ticks don't jump to other rows
     st.session_state.setdefault("editor_version", 0)
     edited = st.data_editor(
         table, hide_index=True,
-        column_order=["delete", "date", "merchant", "amount", "category", "source"],
+        column_order=["select", "date", "merchant", "amount", "category", "source"],
         disabled=["date", "merchant", "amount", "category", "source"],
         key=f"tx_editor_{st.session_state['editor_version']}",
     )
-    to_delete = edited.loc[edited["delete"], "id"].tolist()
+    selected = edited[edited["select"]]
+    to_delete = selected["id"].tolist()
     if st.button(f"Delete {len(to_delete)} selected", disabled=not to_delete):
         db.delete_transactions(to_delete, user_id)
         st.session_state["editor_version"] += 1
         st.rerun()
-    st.caption("To delete all your transactions or your account, go to 'Account'.")
+    st.caption("Tick rows to delete them here or to change merchant/category in the sidebar. "
+               "To delete all your transactions or your account, go to 'Account'.")
+
+# Sidebar: change merchant/category of the ticked rows (views/edit_sidebar.py)
+if show_edit_sidebar(selected, df, user_id):
+    st.session_state["editor_version"] += 1  # clear the ticks
+    st.rerun()
 
 # Nur als Titel als Platzhalter. Der rest kommt wie später-> Dient dazu, dass wir wissen dass das Login funktioniert
 # -> Hier definiert man die Anfang der Webseite
