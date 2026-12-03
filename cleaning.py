@@ -9,6 +9,7 @@ Every bank exports differently, so the cleaning has to handle:
 - amounts like -1'234.50, 1 234,50, CHF 12.30, 12.30- or 12,5
 - expenses written as negative numbers (most banks) or as positive numbers
 - empty rows, empty merchant fields and rows that are not transactions
+- transfers to your own accounts (rows with your own name as merchant)
 """
 
 import csv
@@ -19,7 +20,7 @@ from collections import Counter
 
 import pandas as pd
 
-from categorize import categorize
+from categorize import _normalize, categorize  # same text normalisation as the keyword rules
 
 def read_bank_csv(file, sep):
     """Read a bank CSV file -> (raw DataFrame, number of skipped info lines).
@@ -195,3 +196,53 @@ def clean_bank_csv(raw, col_date, col_merchant, col_amount, expenses_negative=Tr
         "future": n_future,
     }
     return df, report
+
+
+# Words in a typed name that are not part of the name itself
+TITLES = {"HERR", "HR", "FRAU", "FR", "MR", "MRS", "MS", "DR", "MME"}
+
+
+def _name_tokens(text):
+    """Text -> set of words, normalised like the keyword rules.
+    "Müller, Anna" -> {"MUELLER", "ANNA"}.
+    """
+    return set(re.findall(r"[A-Z]+", _normalize(text)))
+
+
+def own_name_mask(merchants, name):
+    """True for every merchant that contains ALL words of the name, in any
+    order, as whole words. "Maxime Erb" matches "Maxime Felix Aristoteles Erb"
+    and "ERB, MAXIME", but not "Erb, Roman" or "Maxime Muster".
+    Titles and one-letter words in the name are ignored. An empty name
+    matches nothing.
+
+    Limit: a bank that writes "MULLER" (umlaut dropped, no E) doesn't match
+    "Müller". The user can type the name the way the bank writes it.
+    """
+    tokens = set()
+    if name:
+        tokens = {t for t in _name_tokens(name) if len(t) >= 2} - TITLES
+    if not tokens:
+        return pd.Series(False, index=merchants.index)
+    return merchants.map(lambda m: tokens <= _name_tokens(m)).astype(bool)
+
+
+def drop_own_transfers(df, report, name):
+    """Remove transfers to your own accounts: rows whose merchant is your name.
+
+    Run on the output of clean_bank_csv. At UBS, a transfer to your own
+    savings account has your name as merchant ("UEBERTRAG"). That money is
+    saved, not spent. Payments to your own cards or to Revolut are NOT
+    removed: if only the UBS account is imported, they are the only record
+    of the money spent from those cards.
+
+    Returns (kept rows, updated report, removed rows). The report gets the
+    key "own_transfer" and "kept" goes down by the same number, so the
+    counts still add up to rows_in_file.
+    """
+    mask = own_name_mask(df["merchant"], name)
+    n_own = int(mask.sum())
+    report = {**report, "kept": report["kept"] - n_own, "own_transfer": n_own}
+    removed = df[mask].reset_index(drop=True)
+    kept = df[~mask].reset_index(drop=True)
+    return kept, report, removed

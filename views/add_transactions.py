@@ -5,7 +5,7 @@ import streamlit as st
 
 import db  # Maximes Datenbank
 from categorize import categorize  # Von der Datei categorize, nimm die Funktion categorize heraus
-from cleaning import clean_bank_csv, guess_expenses_negative, read_bank_csv  # Maximes Data Cleaning
+from cleaning import clean_bank_csv, drop_own_transfers, guess_expenses_negative, read_bank_csv  # Maximes Data Cleaning
 
 user_id = st.session_state["user_id"]  # Notizzettel
 st.title("Add transactions")
@@ -61,10 +61,22 @@ with tab_csv:  # -> Alles innerhalb
             ["negative numbers (e.g. -12.50)", "positive numbers (e.g. 12.50)"],
             index=0 if guessed else 1, horizontal=True,
         )
+        # Optional: transfers to your own savings account have your name as
+        # merchant. That money is saved, not spent. The name is not stored.
+        own_name = ""  # empty name = nothing is left out
+        if st.checkbox("Leave out transfers to my own accounts (e.g. to savings)"):
+            own_name = st.text_input(
+                "Type your name to filter out account transactions",
+                placeholder="e.g. Anna Müller",
+                help="Rows where this name is the merchant are left out. Upper/lower "
+                     "case and middle names don't matter: 'anna müller' also finds "
+                     "'ANNA MARIA MÜLLER'. Not saved.",
+            )
         df, report = clean_bank_csv(
             raw, col_date, col_merchant, col_amount,
             expenses_negative=sign.startswith("negative"),
         )
+        df, report, removed = drop_own_transfers(df, report, own_name)
 
         # Tell the user which rows were left out and why
         skipped = []
@@ -78,8 +90,13 @@ with tab_csv:  # -> Alles innerhalb
             skipped.append(f"{report['zero']} with amount 0")
         if report["future"]:
             skipped.append(f"{report['future']} with a date in the future")
+        if report["own_transfer"]:
+            skipped.append(f"{report['own_transfer']} transfers to your own accounts")
         if skipped:
             st.caption(f"{report['rows_in_file']} rows in the file. Left out: " + ", ".join(skipped) + ".")
+        if not removed.empty:
+            with st.expander(f"Show the {len(removed)} transfers to your own accounts"):
+                st.dataframe(removed, hide_index=True)
 
         if df.empty:
             st.error("No expenses found. Check the column choice and the setting above.")
