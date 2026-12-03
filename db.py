@@ -151,7 +151,20 @@ def update_category(transaction_id, user_id, category):
         {"c": category, "t": transaction_id, "u": user_id},
     )
 
-
+def update_transactions(transaction_ids, user_id, merchant=None, category=None):
+    """Change merchant and/or category of several transactions. None = keep.
+    Only the transactions of user_id are changed."""
+    if not transaction_ids or (merchant is None and category is None):
+        return
+    _write(
+        "UPDATE transactions "
+        "SET merchant = COALESCE(CAST(:m AS TEXT), merchant), "
+        "    category = COALESCE(CAST(:c AS TEXT), category) "
+        "WHERE id = ANY(:ids) AND user_id = :u",
+        {"m": merchant, "c": category,
+         "ids": [int(i) for i in transaction_ids], "u": user_id},
+    )
+    
 def delete_transaction(transaction_id, user_id):
     _write(
         "DELETE FROM transactions WHERE id = :t AND user_id = :u",
